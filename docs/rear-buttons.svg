@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="340" viewBox="0 0 880 340" role="img" aria-labelledby="title desc">
+  <title id="title">Steam Deck rear view: Native HID shortcut</title>
+  <desc id="desc">Viewed from behind. R4 is above R5 on the viewer's left, L4 is above L5 on the viewer's right. Hold L5 and R5, then press R4. L4 is not part of the shortcut.</desc>
+  <rect x="1" y="1" width="878" height="338" rx="22" fill="#16182a" stroke="#4b4269"/>
+  <g font-family="Segoe UI, sans-serif" text-anchor="middle" fill="#eef1ff">
+    <text x="440" y="42" font-size="22" font-weight="700">STEAM DECK · REAR VIEW</text>
+    <path d="M120 82H760Q815 82 824 137L836 213Q843 259 799 274L755 286Q719 297 692 268L664 240H216L188 268Q161 297 125 286L81 274Q37 259 44 213L56 137Q65 82 120 82Z" fill="#252942" stroke="#7b82a4" stroke-width="3"/>
+    <rect x="279" y="115" width="322" height="101" rx="18" fill="#1d2037" stroke="#454b68"/>
+    <text x="440" y="154" font-size="16" fill="#b9bfd7">DEFAULT SHORTCUT</text>
+    <text x="440" y="188" font-size="26" font-weight="700">L5 + R5 + R4</text>
+    <rect x="107" y="114" width="108" height="48" rx="14" fill="#ffd38d"/>
+    <rect x="107" y="173" width="108" height="48" rx="14" fill="#8fe4ff"/>
+    <rect x="665" y="114" width="108" height="48" rx="14" fill="#383e5b" stroke="#777e9b"/>
+    <rect x="665" y="173" width="108" height="48" rx="14" fill="#8fe4ff"/>
+    <g font-size="21" font-weight="700" fill="#182136">
+      <text x="161" y="145">R4</text><text x="161" y="204">R5</text><text x="719" y="204">L5</text>
+    </g>
+    <text x="719" y="145" font-size="21" font-weight="700">L4</text>
+    <text x="307" y="313" font-size="16" fill="#8fe4ff">HOLD L5 + R5</text>
+    <text x="568" y="313" font-size="16" fill="#ffd38d">THEN PRESS R4</text>
+  </g>
+</svg>
