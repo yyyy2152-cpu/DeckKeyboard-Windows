@@ -18,12 +18,17 @@ public sealed class MainWindow : Window
     readonly DispatcherTimer repeat = new(), pad = new() { Interval = TimeSpan.FromMilliseconds(20) };
     readonly DeckChord nativeChord = new();
     System.Threading.CancellationTokenSource? nativeStop;
-    bool editingHid;
+
+    bool nativePadAvailable;
+    ushort nativePadButtons;
     internal bool VerifyNativeMode { get; set; }
     internal event Action? NativeToggle;
     enum Page { Letters, Numbers, Extended }
     Page page;
     KeyboardTheme activeTheme = KeyboardTheme.BuiltIns[1];
+    readonly InputPreview inputPreview = new();
+    readonly DispatcherTimer previewWatch = new() { Interval = TimeSpan.FromMilliseconds(180) };
+    DockPanel paletteLayout = null!;
     Grid keyGrid = null!;
     Border palettePanel = null!;
     TextBlock paletteBrand = null!;
@@ -45,13 +50,14 @@ public sealed class MainWindow : Window
 
     public MainWindow()
     {
-        Title = "Deck Keyboard 3.0.0-beta";
+        Title = "Deck Keyboard 3.1.0-beta";
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = ShowActivated = false;
         AllowsTransparency = true;
         Background = Brushes.Transparent;
         Build();
+        previewWatch.Tick += (_, _) => inputPreview.CheckTarget(target);
         ApplyTheme(ThemeStore.Load().Current);
         SourceInitialized += (_, _) =>
         {
@@ -71,6 +77,9 @@ public sealed class MainWindow : Window
         SystemEvents.PowerModeChanged += PowerChanged;
         Closed += (_, _) =>
         {
+            previewWatch.Stop();
+            inputPreview.Clear();
+            Feedback.Shutdown();
             StopNative();
             SystemEvents.DisplaySettingsChanged -= DisplayChanged;
             SystemEvents.PowerModeChanged -= PowerChanged;
@@ -91,12 +100,14 @@ public sealed class MainWindow : Window
         nativeStop = null;
         previous?.Cancel();
         nativeChord.Reset();
+        nativePadAvailable = false;
+        nativePadButtons = 0;
     }
 
     void RestartNative()
     {
         StopNative();
-        if ((!settings.UseNativeHid && !VerifyNativeMode) || editingHid || verificationTarget != IntPtr.Zero) return;
+        if ((!settings.UseNativeHid && !VerifyNativeMode) || verificationTarget != IntPtr.Zero) return;
         int chord = settings.NativeHidChord is >= 1 and <= 15 ? settings.NativeHidChord : DeckHid.DefaultChord;
         var lifetime = nativeStop = new System.Threading.CancellationTokenSource();
         var token = lifetime.Token;
@@ -117,6 +128,8 @@ public sealed class MainWindow : Window
                                 await DeckHid.Read(session.Token, buttons => Dispatcher.BeginInvoke(() =>
                                 {
                                     if (session.IsCancellationRequested || token.IsCancellationRequested) return;
+                                    nativePadAvailable = true;
+                                    nativePadButtons = (ushort)((uint)buttons >> 16);
                                     if (nativeChord.Update(buttons, chord) && !DeckHid.SteamRunning())
                                     { ToggleKeyboard(); NativeToggle?.Invoke(); }
                                 }));
@@ -125,7 +138,7 @@ public sealed class MainWindow : Window
                             {
                                 session.Cancel();
                                 await watch;
-                                _ = Dispatcher.BeginInvoke(() => { if (!token.IsCancellationRequested) nativeChord.Reset(); });
+                                _ = Dispatcher.BeginInvoke(() => { if (!token.IsCancellationRequested) { nativeChord.Reset(); nativePadAvailable = false; nativePadButtons = 0; } });
                             }
                         }
                     }
@@ -157,17 +170,15 @@ public sealed class MainWindow : Window
         catch (OperationCanceledException) when (session.IsCancellationRequested) { }
     }
 
-    internal void ShowHidSettings()
+    internal bool TryGetSettingsPad(out ushort buttons)
     {
-        HideKeyboard(false);
-        editingHid = true;
-        StopNative();
-        try { new HidSettingsWindow().ShowDialog(); }
-        finally { editingHid = false; ApplySettings(); }
+        buttons = nativePadButtons;
+        return nativePadAvailable;
     }
     public void ApplySettings()
     {
         settings = SettingsStore.Load();
+        UpdatePreview();
         RestartNative();
         Topmost = settings.AlwaysOnTop;
         if (IsVisible) Position();
@@ -194,7 +205,7 @@ public sealed class MainWindow : Window
                 break;
             }
         }
-        hotkeyError = registered == null ? "Горячая клавиша недоступна · открывайте через трей"
+        hotkeyError = registered == null ? UiLanguage.Text("Горячая клавиша недоступна · открывайте через трей", "Shortcut unavailable · open from the tray")
                                        : $"Сочетание занято · используется {registered}";
         return false;
     }
@@ -206,11 +217,7 @@ public sealed class MainWindow : Window
     }
 
     public void OpenFromTray() { if (!IsVisible || closing) ShowKeyboard(); }
-    public void ShowSettings()
-    {
-        HideKeyboard(false);
-        new SettingsWindow(this).ShowDialog();
-    }
+    internal void HideForSettings() => HideKeyboard(false);
 
     void ShowKeyboard()
     {
@@ -221,7 +228,7 @@ public sealed class MainWindow : Window
         Topmost = settings.AlwaysOnTop;
         ResetModifiers();
         changedSelection = false;
-        status.Text = hotkeyError ?? "A  Выбрать     B  Стереть     X  Пробел     Y  Shift";
+        status.Text = hotkeyError ?? UiLanguage.Text("A  Выбрать     B  Стереть     X  Пробел     Y  Shift", "A  Select     B  Erase     X  Space     Y  Shift");
         Position();
         Show();
         Position();
@@ -229,6 +236,7 @@ public sealed class MainWindow : Window
         padIndex = null;
         previousPad = direction = 0;
         stickX = stickY = padArmed = false;
+        if (settings.PreviewEnabled) { inputPreview.CheckTarget(target); previewWatch.Start(); }
         pad.Start();
         Fade(1);
     }
@@ -239,6 +247,8 @@ public sealed class MainWindow : Window
         closing = true;
         Feedback.Cancel();
         CancelPress();
+        previewWatch.Stop();
+        inputPreview.Closed();
         pad.Stop();
         target = IntPtr.Zero;
         ResetModifiers();
@@ -276,6 +286,7 @@ public sealed class MainWindow : Window
             Dispatcher.BeginInvoke(() =>
             {
                 HideKeyboard(false);
+                Feedback.Cancel();
                 StopNative();
                 if (e.Mode == PowerModes.Resume && source != null)
                 {
@@ -308,7 +319,7 @@ public sealed class MainWindow : Window
     bool TargetIsReady()
     {
         if (target != IntPtr.Zero && Native.GetForegroundWindow() == target && (Native.IsExternal(target) || target == verificationTarget)) return true;
-        status.Text = "Окно ввода сменилось · поставьте курсор и откройте клавиатуру снова";
+        status.Text = UiLanguage.Text("Окно ввода сменилось · поставьте курсор и откройте клавиатуру снова", "Focus moved · place the cursor and reopen the keyboard");
         return false;
     }
 
@@ -335,8 +346,10 @@ public sealed class MainWindow : Window
         }
         if (!TargetIsReady()) { ResetModifiers(); return; }
         char? symbol = k.Symbol(ru, shift, caps);
+        bool mirror = inputPreview.CheckTarget(target);
         var sent = Native.Send(k.VirtualKey, symbol, shift, ctrl, alt);
-        if (!sent) status.Text = "Windows не приняла ввод · проверьте права целевого приложения";
+        if (sent && mirror && inputPreview.CheckTarget(target)) inputPreview.Record(k, symbol, ctrl || alt);
+        if (!sent) status.Text = UiLanguage.Text("Windows не приняла ввод · проверьте права целевого приложения", "Windows rejected the input · check the target app permissions");
         // Keep the layer for a held character. Ctrl and Alt are always one-shot.
         if (held == null) ResetModifiers();
     }
@@ -363,7 +376,9 @@ public sealed class MainWindow : Window
     bool changedSelection;
     void PollController()
     {
-        if (!Native.ReadPad(ref padIndex, out ushort buttons, out short x, out short y))
+        ushort buttons; short x = 0, y = 0;
+        if (nativePadAvailable) buttons = nativePadButtons;
+        else if (!Native.ReadPad(ref padIndex, out buttons, out x, out y))
         { padArmed = false; direction = 0; return; }
         if (!padArmed)
         {
@@ -408,6 +423,7 @@ public sealed class MainWindow : Window
             column = Enumerable.Range(0, rows[row].Count).MinBy(i => Math.Abs(rows[row][i].Center - current.Center));
         }
         else column = (column + ((nav & 4) != 0 ? rows[row].Count - 1 : 1)) % rows[row].Count;
+        if (settings.HapticsNavigation) Feedback.Pulse(settings, navigation: true);
         changedSelection = true;
         Refresh();
     }
@@ -422,7 +438,10 @@ public sealed class MainWindow : Window
             Padding = new Thickness(13, 6, 13, 9)
         };
         var grid = keyGrid = new Grid();
-        panel.Child = grid;
+        paletteLayout = new DockPanel();
+        paletteLayout.Children.Add(inputPreview);
+        paletteLayout.Children.Add(grid);
+        panel.Child = paletteLayout;
         Content = palettePanel = panel;
         grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(.48, GridUnitType.Star) });
         var header = new DockPanel { Margin = new Thickness(6, 0, 6, 0) };
@@ -433,6 +452,32 @@ public sealed class MainWindow : Window
         status.VerticalAlignment = VerticalAlignment.Center;
         status.TextTrimming = TextTrimming.CharacterEllipsis;
         status.FontSize = 11;
+        var eye = new Button { Focusable = false, IsTabStop = false, Width = 36, Height = 22,
+            Margin = new Thickness(8, 0, 0, 0), Background = KeyboardTheme.Brush("#16304A"),
+            BorderBrush = KeyboardTheme.Brush("#46718F"), ToolTip = UiLanguage.Text("Показать или скрыть предпросмотр текста", "Toggle text preview") };
+        var shape = new System.Windows.Shapes.Path
+        {
+            Data = Geometry.Parse("M1,8 C5,1 15,1 19,8 C15,15 5,15 1,8 Z M13,8 A3,3 0 1 1 7,8 A3,3 0 1 1 13,8"),
+            Stroke = ShellPalette.Accent, StrokeThickness = 1.5, Width = 20, Height = 15, Stretch = Stretch.Uniform
+        };
+        eye.Content = shape;
+        System.Windows.Automation.AutomationProperties.SetName(eye, UiLanguage.Text("Предпросмотр текста", "Text preview"));
+        eye.Click += (_, _) =>
+        {
+            var cfg = SettingsStore.Load();
+            cfg.PreviewEnabled = !settings.PreviewEnabled;
+            try
+            {
+                SettingsStore.Save(cfg);
+                settings.PreviewEnabled = cfg.PreviewEnabled;
+                UpdatePreview();
+                if (cfg.PreviewEnabled) { inputPreview.CheckTarget(target); previewWatch.Start(); }
+            }
+            catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+            { status.Text = UiLanguage.Text("Не удалось сохранить предпросмотр", "Could not save text preview"); }
+        };
+        DockPanel.SetDock(eye, Dock.Right);
+        header.Children.Add(eye);
         header.Children.Add(status);
         grid.Children.Add(header);
         BuildRows();
@@ -488,7 +533,8 @@ public sealed class MainWindow : Window
     internal void ApplyTheme(KeyboardTheme theme)
     {
         activeTheme = theme;
-        palettePanel.Background = KeyboardTheme.Brush(theme.Background);
+        UpdatePreview();
+        palettePanel.Background = GameArt.Panel(theme);
         palettePanel.BorderBrush = KeyboardTheme.Brush(ReferenceEquals(theme, KeyboardTheme.BuiltIns[1])
             ? "#55486E" : theme.Normal);
         palettePanel.CornerRadius = new CornerRadius(theme.Radius + 8);
@@ -496,6 +542,31 @@ public sealed class MainWindow : Window
         paletteBrand.Foreground = status.Foreground = KeyboardTheme.Brush(KeyboardTheme.Contrast(theme.Background));
         foreach (var cap in rows.SelectMany(line => line)) cap.ApplyTheme(theme);
     }
+
+    void UpdatePreview()
+    {
+        DockPanel.SetDock(inputPreview, settings.PreviewBottom ? Dock.Bottom : Dock.Top);
+        inputPreview.Height = Math.Clamp(settings.PreviewFontSize, 11, 24) + 10;
+        inputPreview.Configure(settings, activeTheme);
+        if (!settings.PreviewEnabled) previewWatch.Stop();
+    }
+
+    internal void EnableVerificationPreview()
+    {
+        settings.PreviewEnabled = true;
+        settings.PreviewPrivate = false;
+        UpdatePreview();
+    }
+
+    internal void UseCaptureSettings(bool preview)
+    {
+        settings = new Settings { HeightPercent = 40, PreviewEnabled = preview };
+        SetPreviewLanguage(false);
+        UpdatePreview();
+    }
+
+    internal bool PreviewMatches(string value) => inputPreview.Matches(value);
+    internal void ClearVerificationPreview() => inputPreview.Clear();
 
     void Refresh()
     {

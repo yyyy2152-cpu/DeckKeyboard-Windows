@@ -1,16 +1,16 @@
 Unicode True
 !include "MUI2.nsh"
 !include "x64.nsh"
-Name "Deck Keyboard 3.0.0-beta"
-OutFile "dist\DeckKeyboard-3.0.0-beta-Setup.exe"
+Name "Deck Keyboard 3.1.0-beta"
+OutFile "dist\DeckKeyboard-3.1.0-beta-Setup.exe"
 InstallDir "$LOCALAPPDATA\DeckKeyboard\Application"
 RequestExecutionLevel user
 SetCompressor zlib
-VIProductVersion "3.0.0.0"
+VIProductVersion "3.1.0.0"
 VIAddVersionKey "ProductName" "Deck Keyboard"
 VIAddVersionKey "FileDescription" "Deck Keyboard installer"
 VIAddVersionKey "LegalCopyright" "Deck Keyboard contributors"
-VIAddVersionKey "FileVersion" "3.0.0-beta"
+VIAddVersionKey "FileVersion" "3.1.0-beta"
 !define MUI_ICON "src\DeckKeyboard\DeckKeyboard.ico"
 !define MUI_UNICON "src\DeckKeyboard\DeckKeyboard.ico"
 !insertmacro MUI_PAGE_WELCOME
@@ -44,13 +44,14 @@ Section "Deck Keyboard (required)"
   File "LICENSE"
   SetOutPath "$INSTDIR\licenses"
   File "licenses\*.txt"
+  File "licenses\microsoft.windowsdesktop.app.runtime.win-x64-LICENSE"
   SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateDirectory "$SMPROGRAMS\Deck Keyboard"
   CreateShortcut "$SMPROGRAMS\Deck Keyboard\Deck Keyboard.lnk" "$INSTDIR\DeckKeyboard.exe" "--show" "$INSTDIR\DeckKeyboard.exe" 0
   CreateShortcut "$SMPROGRAMS\Deck Keyboard\Uninstall.lnk" "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\DeckKeyboard" "DisplayName" "Deck Keyboard"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\DeckKeyboard" "DisplayVersion" "3.0.0-beta"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\DeckKeyboard" "DisplayVersion" "3.1.0-beta"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\DeckKeyboard" "DisplayIcon" "$INSTDIR\DeckKeyboard.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\DeckKeyboard" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\DeckKeyboard" "NoModify" 1
@@ -84,6 +85,3 @@ Section "Uninstall"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
 SectionEnd
-
-
-

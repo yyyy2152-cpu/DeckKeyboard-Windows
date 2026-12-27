@@ -41,10 +41,10 @@ internal static class Layout
          Oem(0xBA, ";:", "жЖ"), Oem(0xDE, "'\"", "эЭ"), Key("ENTER", 13, 2.45, 3, "Enter")],
         [Key("SHIFT", 0, 2.15, 2, "⇧ Shift", hint: "Y"), .. Letters("ZXCVBNM", "ЯЧСМИТЬ"),
          Oem(0xBC, ",<", "бБ"), Oem(0xBE, ".>", "юЮ"), Oem(0xBF, "/?", ".,"),
-         Key("UP", 38, 1.1, 1, "↑", repeat: true), Key("HIDE", 0, 1.7, 5, "Скрыть", "Hide")],
+         Key("UP", 38, 1.1, 1, "↑", repeat: true), Key("HIDE", 0, 1.7, 5, "Hide", "Скрыть")],
         [Key("CTRL", 0, 1.55, 2, "Ctrl"), Key("ALT", 0, 1.35, 2, "Alt"),
          Key("LANG", 0, 1.65, 3, "RU / EN"), Key("NUMBERS", 0, 1.55, 3, "?123"),
-         Key("SPACE", 32, 4.7, 0, "Пробел", "Space", true, "X"),
+         Key("SPACE", 32, 4.7, 0, "Space", "Пробел", true, "X"),
          Key("LEFT", 37, 1.2, 1, "←", repeat: true), Key("DOWN", 40, 1.2, 1, "↓", repeat: true),
          Key("RIGHT", 39, 1.2, 1, "→", repeat: true)]
     ];
@@ -57,7 +57,7 @@ internal static class Layout
         [Key("ESC", 27, 1.2, 4, "Esc"), .. Symbols("1234567890"), Key("BACK", 8, 1.6, 5, "⌫", repeat: true, hint: "B")],
         [Key("TAB", 9, 1.2, 2, "Tab"), .. Symbols("@#$%&-+()_"), Key("DEL", 46, 1.6, 4, "Del", repeat: true)],
         [.. Symbols("!?.,:;|\"'/"), Key("ENTER", 13, 2.2, 3, "Enter")],
-        [Key("MORE", 0, 2, 2, "=\\<", hint: "Y"), .. Symbols("*=<>[]{}"), Key("HIDE", 0, 1.7, 5, "Скрыть", "Hide")],
+        [Key("MORE", 0, 2, 2, "=\\<", hint: "Y"), .. Symbols("*=<>[]{}"), Key("HIDE", 0, 1.7, 5, "Hide", "Скрыть")],
         SymbolControls()
     ];
 
@@ -66,13 +66,13 @@ internal static class Layout
         [Key("ESC", 27, 1.2, 4, "Esc"), .. Symbols("€£¥₽¢₹₩₿¤№"), Key("BACK", 8, 1.6, 5, "⌫", repeat: true, hint: "B")],
         [Key("TAB", 9, 1.2, 2, "Tab"), .. Symbols("©®™§¶°µ✓•…"), Key("DEL", 46, 1.6, 4, "Del", repeat: true)],
         [.. Symbols("±×÷≠≈≤≥∞√∑"), Key("ENTER", 13, 2.2, 3, "Enter")],
-        [Key("MORE", 0, 2, 2, "?123", hint: "Y"), .. Symbols("«»–—^~`\\"), Key("HIDE", 0, 1.7, 5, "Скрыть", "Hide")],
+        [Key("MORE", 0, 2, 2, "?123", hint: "Y"), .. Symbols("«»–—^~`\\"), Key("HIDE", 0, 1.7, 5, "Hide", "Скрыть")],
         SymbolControls()
     ];
 
     static KeySpec[] SymbolControls() =>
     [
-        Key("LETTERS", 0, 1.7, 3, "ABC", "АБВ"), Key("SPACE", 32, 6, 0, "Пробел", "Space", true, "X"),
+        Key("LETTERS", 0, 1.7, 3, "ABC", "АБВ"), Key("SPACE", 32, 6, 0, "Space", "Пробел", true, "X"),
         Key("LEFT", 37, 1.2, 1, "←", repeat: true), Key("DOWN", 40, 1.2, 1, "↓", repeat: true),
         Key("UP", 38, 1.2, 1, "↑", repeat: true), Key("RIGHT", 39, 1.2, 1, "→", repeat: true)
     ];
@@ -88,6 +88,8 @@ internal sealed class Keycap : Border
     bool down, active, selected;
     Brush edge = Edge, selection = Selected, accent = Active;
     System.Windows.Media.Effects.DropShadowEffect? glow;
+    KeyboardTheme? gameTheme;
+    Brush[]? gameFaces;
     string? lastLabel, lastHint;
     public KeySpec Spec { get; }
     public double Center { get; }
@@ -186,11 +188,39 @@ internal sealed class Keycap : Border
             Color = ColorOf(theme.Selection), ShadowDepth = 0, BlurRadius = 12, Opacity = theme.Glow
         } : null;
         glow?.Freeze();
+        gameTheme = theme.Look == GameLook.None ? null : theme;
+        gameFaces = gameTheme == null ? null :
+            [GameArt.Key(theme, Spec.Color, false, false), GameArt.Key(theme, Spec.Color, false, true),
+             GameArt.Key(theme, Spec.Color, true, false), GameArt.Key(theme, Spec.Color, true, true)];
+        if (gameTheme != null)
+        {
+            Background = Brushes.Transparent;
+            Padding = new Thickness(0);
+            label.FontFamily = hint.FontFamily = new FontFamily(theme.Look is GameLook.Terminal or GameLook.Blocks ? "Consolas" : "Segoe UI");
+        }
+        else label.FontFamily = hint.FontFamily = new FontFamily("Segoe UI");
         Paint();
     }
 
     void Paint()
     {
+        if (gameFaces != null && gameTheme != null)
+        {
+            bool pressed = down || pulse.IsEnabled;
+            face.Background = gameFaces[(pressed ? 2 : 0) + (selected || active ? 1 : 0)];
+            face.BorderThickness = new Thickness(0);
+            face.CornerRadius = new CornerRadius(0);
+            face.Effect = selected || active || pressed && gameTheme.Look is GameLook.Fire or GameLook.City ? glow : null;
+            face.RenderTransform = pressed ? gameTheme.Look switch
+            {
+                GameLook.Speed => new TranslateTransform(2, 1),
+                GameLook.Miami => new ScaleTransform(.96, .88, ActualWidth / 2, ActualHeight / 2),
+                GameLook.Terminal or GameLook.City => Transform.Identity,
+                _ => new TranslateTransform(0, 2)
+            } : Transform.Identity;
+            face.Opacity = 1;
+            return;
+        }
         face.BorderBrush = selected ? selection : active ? accent : IsMouseOver ? Bright : edge;
         face.Effect = active || selected ? glow : null;
         face.BorderThickness = new Thickness(active || selected ? 3 : 1);

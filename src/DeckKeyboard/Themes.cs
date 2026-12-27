@@ -9,6 +9,7 @@ namespace DeckKeyboard;
 
 internal sealed record KeyboardTheme
 {
+    public GameLook Look { get; init; }
     public string Name { get; init; } = "Candy";
     public string Background { get; init; } = "#1B182B";
     public string Normal { get; init; } = "#FFF9F1";
@@ -28,8 +29,19 @@ internal sealed record KeyboardTheme
         Palette("OLED Black", "#000000", "#141414", "#252525", "#FFFFFF", "#82FCF0", "#202020", "#292929", "#2B3437", "#30303A", "#372730"),
         Palette("Cyberpunk", "#13121C", "#FFF14B", "#64FFF4", "#1D102F", "#FF55B5", "#FFEF5C", "#60FFEE", "#FF68B7", "#FFCE54", "#FF8FCF") with { Glow = .65 },
         Palette("Retro 90s", "#B6A790", "#F7EAD5", "#DCCCAB", "#362A21", "#2C675C", "#EBDBBD", "#DCCCAB", "#F1DDAF", "#E0C8A8", "#D5AF9E") with { Radius = 5 },
-        Palette("Neon Purple", "#11071C", "#392050", "#562781", "#FAECFF", "#F68AFF", "#452463", "#562781", "#622D88", "#4F3A86", "#76305E") with { Glow = .7 }
+        Palette("Neon Purple", "#11071C", "#392050", "#562781", "#FAECFF", "#F68AFF", "#452463", "#562781", "#622D88", "#4F3A86", "#76305E") with { Glow = .7 },
+        Game("Mushroom Kingdom", GameLook.Mushroom, "#14302A", "#FFEBC4", "#FA8F80", "#261D1F", "#FFDF74", 17, .7, .33),
+        Game("Blue Speed", GameLook.Speed, "#10264C", "#1D5CB0", "#144285", "#FFFFFF", "#FFD66B", 8, .4, .55),
+        Game("Block World", GameLook.Blocks, "#222A1D", "#A9CF79", "#D5AA71", "#172015", "#D9FFAE", 0, .86, 0),
+        Game("Miami Neon", GameLook.Miami, "#31183E", "#9E3D83", "#423BA0", "#FFFFFF", "#66FCEF", 22, .45, .72),
+        Game("Wasteland Terminal", GameLook.Terminal, "#08190D", "#102F19", "#194421", "#C3FFD1", "#77FF9D", 4, .3, .52),
+        Game("Hellfire", GameLook.Fire, "#290D0B", "#5D241B", "#8C2E19", "#FFF2DC", "#FF9F50", 5, .95, .7),
+        Game("Retro Console", GameLook.Console, "#32364A", "#E1E3EB", "#BEC6DD", "#202641", "#7DE1FF", 16, .6, .25),
+        Game("Night City Neon", GameLook.City, "#16182A", "#233B65", "#682A66", "#FCF2FF", "#F8E467", 3, .65, .85)
     ];
+
+    static KeyboardTheme Game(string name, GameLook look, string bg, string normal, string fn, string ink, string accent, double radius, double shadow, double glow) =>
+        new() { Name = name, Look = look, Background = bg, Normal = normal, Function = fn, Ink = ink, Selection = accent, Radius = radius, Shadow = shadow, Glow = glow };
 
     static KeyboardTheme Palette(string name, string bg, string normal, string function, string ink, string selected, params string[] accents) =>
         new() { Name = name, Background = bg, Normal = normal, Function = function, Ink = ink, Selection = selected,
@@ -53,6 +65,7 @@ internal sealed record KeyboardTheme
     {
         if (checkName && (string.IsNullOrWhiteSpace(theme.Name) || theme.Name.Length > 60 || theme.Name.Any(char.IsControl)))
             throw new InvalidDataException("Введите имя темы (1–60 символов).");
+        if (!Enum.IsDefined(theme.Look)) throw new InvalidDataException("Неизвестный стиль темы.");
         if (!new[] { theme.Background, theme.Normal, theme.Function, theme.Ink, theme.Selection }.All(IsHex) ||
             theme.Accents is { } colors && (colors.Length != 6 || !colors.All(IsHex)))
             throw new InvalidDataException("Цвет должен иметь формат #RRGGBB.");

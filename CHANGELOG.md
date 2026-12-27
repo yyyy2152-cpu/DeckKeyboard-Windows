@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.1.0-beta
+
+- Standalone Steam Deck OLED trackpad haptics with actuator selection, presets, adjustable intensity and pulse duration.
+- Coordinated HID input and haptic output. Native rear-button toggle verified with Steam closed. Physical feedback with Steam running remains unconfirmed.
+- Unified settings window and a simpler tray menu.
+- Eight game-inspired themes and a gallery with keyboard previews.
+- Optional in-memory text preview with an eye button, layout controls and private mode.
+
 ## 3.0.0-beta
 
 - Native Steam Deck OLED rear-button shortcut without Steam: L5 + R5 + R4.

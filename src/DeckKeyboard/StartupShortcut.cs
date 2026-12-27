@@ -38,7 +38,7 @@ internal static class StartupShortcut
             link.Arguments = arguments;
             link.WorkingDirectory = Path.GetDirectoryName(exe);
             link.IconLocation = $"{exe},0";
-            link.Description = "Deck Keyboard 3.0.0-beta";
+            link.Description = "Deck Keyboard 3.1.0-beta";
             link.Save();
             return true;
         });

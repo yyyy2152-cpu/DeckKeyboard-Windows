@@ -23,6 +23,10 @@ internal static class DeckHid
         uint high = BinaryPrimitives.ReadUInt32LittleEndian(report[12..]);
         buttons = ((high & 0x200) != 0 ? L4 : 0) | ((low & 0x8000) != 0 ? L5 : 0)
                 | ((high & 0x400) != 0 ? R4 : 0) | ((low & 0x10000) != 0 ? R5 : 0);
+        // Map A/B/X/Y and D-pad to the XInput layout used by the panel.
+        uint nav = ((low & 0x100) >> 8) | ((low & 0x800) >> 10) | ((low & 0x400) >> 8) | ((low & 0x200) >> 6);
+        uint face = ((low & 0x80) << 5) | ((low & 0x20) << 8) | ((low & 0x40) << 8) | ((low & 0x10) << 11);
+        buttons |= (int)((nav | face) << 16);
         return true;
     }
 
@@ -35,22 +39,13 @@ internal static class DeckHid
 
     internal static async Task Read(CancellationToken stop, Action<int> received)
     {
-        var guid = DeviceClass;
-        if (CM_Get_Device_Interface_List_Size(out uint size, ref guid, null, 0) != 0 || size is < 2 or > 100000)
-            throw new IOException("HID Deck не найден.");
-        var list = new char[size];
-        if (CM_Get_Device_Interface_List(ref guid, null, list, size, 0) != 0)
-            throw new IOException("Не удалось перечислить устройства HID.");
-        foreach (var path in new string(list).Split('\0', StringSplitOptions.RemoveEmptyEntries))
+        using var handle = Open(write: false, out int error);
+        if (handle == null) throw new IOException($"Не удалось открыть встроенный HID (Win32: {error}).");
         {
-            if (!path.Contains("vid_28de&pid_1205&mi_02", StringComparison.OrdinalIgnoreCase)) continue;
-            using var handle = CreateFile(path, 0x80000000, 3, IntPtr.Zero, 3, 0x40000000, IntPtr.Zero);
-            if (handle.IsInvalid) continue;
             using var stream = new FileStream(handle, FileAccess.Read, 1, isAsync: true);
             var buffer = new byte[65];
             int previous = -1;
-            using var initialDeadline = CancellationTokenSource.CreateLinkedTokenSource(stop);
-            initialDeadline.CancelAfter(TimeSpan.FromSeconds(3));
+
             while (!stop.IsCancellationRequested)
             {
                 int count;
@@ -74,16 +69,56 @@ internal static class DeckHid
                 previous = buttons;
                 received(buttons);
             }
-            return;
         }
-        throw new IOException("Не удалось открыть встроенный контроллер Deck для чтения.");
     }
 
+    // Separate shared handles keep blocking feature writes off the input reader.
+    internal static SafeFileHandle? Open(bool write, out int error)
+    {
+        error = 1167;
+        var guid = DeviceClass;
+        if (CM_Get_Device_Interface_List_Size(out uint size, ref guid, null, 0) != 0 || size is < 2 or > 100000) return null;
+        var list = new char[size];
+        if (CM_Get_Device_Interface_List(ref guid, null, list, size, 0) != 0) return null;
+        foreach (var path in new string(list).Split('\0', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (!path.Contains("vid_28de&pid_1205&mi_02", StringComparison.OrdinalIgnoreCase)) continue;
+            var handle = CreateFile(path, write ? 0x40000000u : 0x80000000u, 3, IntPtr.Zero, 3,
+                write ? 0u : 0x40000000u, IntPtr.Zero);
+            if (!handle.IsInvalid) { error = 0; return handle; }
+            error = Marshal.GetLastWin32Error();
+            handle.Dispose();
+        }
+        return null;
+    }
+    internal static string Describe(SafeFileHandle device)
+    {
+        if (!HidD_GetPreparsedData(device, out var data)) return "HID capabilities unavailable";
+        try
+        {
+            if (HidP_GetCaps(data, out var caps) != 0x00110000) return "HID capabilities unavailable";
+            return $"usage={caps.Page:X4}:{caps.Usage:X4}; input={caps.Input}; output={caps.Output}; feature={caps.Feature}";
+        }
+        finally { HidD_FreePreparsedData(data); }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct HidCaps
+    {
+        public ushort Usage, Page, Input, Output, Feature;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 17)] public ushort[] Reserved;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 10)] public ushort[] Counts;
+    }
+    [DllImport("hid.dll")] [return: MarshalAs(UnmanagedType.U1)]
+    static extern bool HidD_GetPreparsedData(SafeFileHandle device, out IntPtr data);
+    [DllImport("hid.dll")] static extern int HidP_GetCaps(IntPtr data, out HidCaps caps);
+    [DllImport("hid.dll")] [return: MarshalAs(UnmanagedType.U1)]
+    static extern bool HidD_FreePreparsedData(IntPtr data);
     [DllImport("cfgmgr32.dll", EntryPoint = "CM_Get_Device_Interface_List_SizeW", CharSet = CharSet.Unicode)]
     static extern uint CM_Get_Device_Interface_List_Size(out uint length, ref Guid guid, string? id, uint flags);
     [DllImport("cfgmgr32.dll", EntryPoint = "CM_Get_Device_Interface_ListW", CharSet = CharSet.Unicode)]
     static extern uint CM_Get_Device_Interface_List(ref Guid guid, string? id, [Out] char[] buffer, uint length, uint flags);
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     static extern SafeFileHandle CreateFile(string path, uint access, uint share, IntPtr security, uint mode, uint flags, IntPtr template);
 }
 

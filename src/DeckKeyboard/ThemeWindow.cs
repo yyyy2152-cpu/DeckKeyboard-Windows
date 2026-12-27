@@ -9,10 +9,14 @@ using Microsoft.Win32;
 
 namespace DeckKeyboard;
 
-internal sealed class ThemeWindow : Window
+internal sealed class ThemeWindow : UserControl
 {
     readonly MainWindow keyboard;
-    readonly ComboBox selector = new() { MinWidth = 210, DisplayMemberPath = "Name" };
+    readonly ComboBox selector = new() { MinWidth = 210 };
+    readonly WrapPanel gallery = new();
+    readonly ComboBox category = new() { ItemsSource = new[] { UiLanguage.Text("Стандартные", "Standard"), UiLanguage.Text("Игровые", "Game themes"), UiLanguage.Text("Пользовательские", "Custom") } };
+    bool galleryReady;
+    static readonly Dictionary<KeyboardTheme, System.Windows.Media.Imaging.BitmapSource> galleryImages = new();
     readonly TextBox name = new();
     readonly TextBlock message = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) };
     readonly List<TextBox> colors = [];
@@ -30,31 +34,38 @@ internal sealed class ThemeWindow : Window
     KeyboardTheme? editing;
     bool filling;
 
-    internal ThemeWindow(MainWindow keyboard)
+    internal ThemeWindow(MainWindow keyboard, bool games = false, bool capture = false)
     {
         this.keyboard = keyboard;
-        Title = "Темы Deck Keyboard";
-        Width = 580; Height = 670;
-        MaxHeight = SystemParameters.WorkArea.Height;
-        WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        var body = new StackPanel { Margin = new Thickness(18) };
-        Content = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-        body.Children.Add(new TextBlock { Text = "Тема клавиатуры", FontSize = 20, FontWeight = FontWeights.SemiBold });
+        if (capture) configuration = new ThemeConfig();
+        var display = new FrameworkElementFactory(typeof(TextBlock));
+        display.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding("Name"));
+        selector.ItemTemplate = new DataTemplate { VisualTree = display };
+        var body = new StackPanel { Margin = new Thickness(0) };
+        Content = body;
+        body.Children.Add(new TextBlock { Text = UiLanguage.Text("Тема клавиатуры", "Keyboard theme"), FontSize = 20, FontWeight = FontWeights.SemiBold });
         var choose = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
         choose.Children.Add(selector);
-        AddButton(choose, "Применить", ApplySelected);
+        AddButton(choose, UiLanguage.Text("Применить", "Apply"), ApplySelected);
         body.Children.Add(choose);
+        var gallerySection = new Expander { Header = new TextBlock { Text = UiLanguage.Text("Галерея тем", "Theme gallery"), Foreground = ShellPalette.Ink }, Content = gallery, IsExpanded = true,
+            Margin = new Thickness(0, 8, 0, 0) };
+        body.Children.Add(gallerySection);
+        body.Children.Insert(body.Children.Count - 1, category);
+        category.SelectedIndex = games ? 1 : 0;
+        category.SelectionChanged += (_, _) => { if (galleryReady) RenderGallery(); };
+        Loaded += (_, _) => { galleryReady = true; RenderGallery(); };
         var row = new UniformGrid { Rows = 1 };
         foreach (var cap in samples) row.Children.Add(cap);
         preview.Child = row;
         preview.Height = 75;
         body.Children.Add(preview);
-        AddField(body, "Имя пользовательской темы", name);
-        foreach (var title in new[] { "Фон", "Обычные клавиши", "Функциональные клавиши", "Символы", "Выбранная клавиша" })
+        AddField(body, UiLanguage.Text("Имя пользовательской темы", "Custom theme name"), name);
+        foreach (var title in new[] { UiLanguage.Text("Фон", "Background"), UiLanguage.Text("Обычные клавиши", "Regular keys"), UiLanguage.Text("Функциональные клавиши", "Function keys"), UiLanguage.Text("Символы", "Key labels"), UiLanguage.Text("Выбранная клавиша", "Selected key") })
         {
             var field = new TextBox { MaxLength = 7 };
             var group = new DockPanel();
-            var pick = new Button { Content = "Цвет…", Margin = new Thickness(6, 0, 0, 0) };
+            var pick = new Button { Content = UiLanguage.Text("Цвет…", "Color…"), Margin = new Thickness(6, 0, 0, 0) };
             DockPanel.SetDock(pick, Dock.Right);
             group.Children.Add(pick);
             group.Children.Add(field);
@@ -70,16 +81,16 @@ internal sealed class ThemeWindow : Window
             AddField(body, title, group);
             field.TextChanged += (_, _) => DrawPreview();
         }
-        AddSlider(body, "Непрозрачность", .35, 1, .01);
-        AddSlider(body, "Скругление", 0, 24, 1);
-        AddSlider(body, "Тень", 0, 1, .05);
-        AddSlider(body, "Свечение", 0, 1, .05);
+        AddSlider(body, UiLanguage.Text("Непрозрачность", "Opacity"), .35, 1, .01);
+        AddSlider(body, UiLanguage.Text("Скругление", "Corner radius"), 0, 24, 1);
+        AddSlider(body, UiLanguage.Text("Тень", "Shadow"), 0, 1, .05);
+        AddSlider(body, UiLanguage.Text("Свечение", "Glow"), 0, 1, .05);
         var actions = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
-        AddButton(actions, "Сохранить и применить", SaveDraft);
-        AddButton(actions, "Создать копию", () => { editing = null; name.Text = UniqueName("Моя тема"); name.Focus(); });
-        AddButton(actions, "Удалить", Delete);
-        AddButton(actions, "Импорт JSON", Import);
-        AddButton(actions, "Экспорт JSON", Export);
+        AddButton(actions, UiLanguage.Text("Сохранить и применить", "Save and apply"), SaveDraft);
+        AddButton(actions, UiLanguage.Text("Создать копию", "Duplicate"), () => { editing = null; name.Text = UniqueName(UiLanguage.Text("Моя тема", "My theme")); name.Focus(); });
+        AddButton(actions, UiLanguage.Text("Удалить", "Delete"), Delete);
+        AddButton(actions, UiLanguage.Text("Импорт JSON", "Import JSON"), Import);
+        AddButton(actions, UiLanguage.Text("Экспорт JSON", "Export JSON"), Export);
         body.Children.Add(actions);
         body.Children.Add(message);
         selector.SelectionChanged += (_, _) =>
@@ -90,6 +101,34 @@ internal sealed class ThemeWindow : Window
         Rebind(configuration.Current);
     }
 
+    void RenderGallery()
+    {
+        gallery.Children.Clear();
+        var entries = category.SelectedIndex switch
+        {
+            1 => KeyboardTheme.BuiltIns.Where(t => t.Look != GameLook.None),
+            2 => configuration.Custom.AsEnumerable(),
+            _ => KeyboardTheme.BuiltIns.Where(t => t.Look == GameLook.None)
+        };
+        if (!entries.Any()) gallery.Children.Add(new TextBlock { Text = UiLanguage.Text("Сохраните свою тему или импортируйте JSON.", "Save a custom theme or import JSON.") });
+        foreach (var theme in entries)
+        {
+            if (!galleryImages.TryGetValue(theme, out var bitmap))
+            {
+                bitmap = ThemeThumbnail.Render(theme);
+                if (KeyboardTheme.BuiltIns.Contains(theme)) galleryImages[theme] = bitmap;
+            }
+            var card = new StackPanel();
+            var thumbnail = new Image { Source = bitmap, Width = 218, Height = 53, Stretch = System.Windows.Media.Stretch.Uniform };
+            card.Children.Add(thumbnail);
+            card.Children.Add(new TextBlock { Text = ThemeConfig.Same(theme.Name, configuration.Active) ? "✓  " + theme.Name : theme.Name, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 4, 2, 0) });
+            var button = new Button { Content = card, Margin = new Thickness(3), Padding = new Thickness(5),
+                ToolTip = UiLanguage.Text("Выбрать тему для предпросмотра", "Preview and apply theme") };
+            if (ThemeConfig.Same(theme.Name, configuration.Active)) button.BorderBrush = ShellPalette.Accent;
+            button.Click += (_, _) => { selector.SelectedItem = theme; ApplySelected(); };
+            gallery.Children.Add(button);
+        }
+    }
     void Rebind(KeyboardTheme selected)
     {
         selector.ItemsSource = configuration.All.ToArray();
@@ -133,7 +172,7 @@ internal sealed class ThemeWindow : Window
         filling = true;
         basis = theme;
         editing = saved;
-        name.Text = saved?.Name ?? UniqueName(theme.Name + " (копия)");
+        name.Text = saved?.Name ?? UniqueName(theme.Name + UiLanguage.Text(" (копия)", " (copy)"));
         string[] fields = [theme.Background, theme.Normal, theme.Function, theme.Ink, theme.Selection];
         double[] values = [theme.Opacity, theme.Radius, theme.Shadow, theme.Glow];
         for (int i = 0; i < fields.Length; i++) colors[i].Text = fields[i];
@@ -162,11 +201,11 @@ internal sealed class ThemeWindow : Window
         var theme = Draft();
         try { KeyboardTheme.Validate(theme, checkName: false); }
         catch (InvalidDataException e) { message.Text = e.Message; return; }
-        message.Text = editing == null ? "Изменения можно сохранить как пользовательскую тему." :
-            "Чтобы переименовать тему, измените имя и сохраните.";
+        message.Text = editing == null ? UiLanguage.Text("Изменения можно сохранить как пользовательскую тему.", "Save changes as a custom theme.") :
+            UiLanguage.Text("Чтобы переименовать тему, измените имя и сохраните.", "Edit the name and save to rename this theme.");
         if (ReferenceEquals(basis, KeyboardTheme.BuiltIns[1]) &&
             theme with { Name = basis.Name } == basis) theme = basis;
-        preview.Background = KeyboardTheme.Brush(theme.Background);
+        preview.Background = GameArt.Panel(theme);
         preview.CornerRadius = new CornerRadius(theme.Radius + 8);
         preview.Opacity = theme.Opacity;
         for (int i = 0; i < samples.Length; i++)
@@ -191,6 +230,7 @@ internal sealed class ThemeWindow : Window
         configuration = next;
         keyboard.ApplyTheme(next.Current);
         Rebind(next.Current);
+        if (galleryReady) Dispatcher.BeginInvoke(() => RenderGallery());
         message.Text = $"Активна тема «{next.Current.Name}».";
     }
 
@@ -209,8 +249,8 @@ internal sealed class ThemeWindow : Window
 
     void Delete() => Guard(() =>
     {
-        if (editing is not { } target) { message.Text = "Удалить можно только сохранённую пользовательскую тему."; return; }
-        if (MessageBox.Show(this, $"Удалить тему «{target.Name}»?", Title, MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+        if (editing is not { } target) { message.Text = UiLanguage.Text("Удалить можно только сохранённую пользовательскую тему.", "Only saved custom themes can be deleted."); return; }
+        if (MessageBox.Show($"Удалить тему «{target.Name}»?", "Deck Keyboard", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
         Commit(configuration with
         {
             Custom = configuration.Custom.Where(t => t != target).ToList(),
@@ -220,8 +260,8 @@ internal sealed class ThemeWindow : Window
 
     void Import() => Guard(() =>
     {
-        var dialog = new OpenFileDialog { Filter = "Темы JSON (*.json)|*.json" };
-        if (dialog.ShowDialog(this) != true) return;
+        var dialog = new OpenFileDialog { Filter = UiLanguage.Text("Темы JSON (*.json)|*.json", "JSON themes (*.json)|*.json") };
+        if (dialog.ShowDialog() != true) return;
         var imported = ThemeStore.Import(dialog.FileName);
         imported = imported with { Name = UniqueName(imported.Name) };
         Commit(configuration with { Active = imported.Name, Custom = [.. configuration.Custom, imported] });
@@ -231,8 +271,8 @@ internal sealed class ThemeWindow : Window
     {
         var draft = Draft();
         KeyboardTheme.Validate(draft);
-        var dialog = new SaveFileDialog { Filter = "Темы JSON (*.json)|*.json", DefaultExt = ".json", AddExtension = true };
-        if (dialog.ShowDialog(this) == true) ThemeStore.Export(dialog.FileName, draft);
+        var dialog = new SaveFileDialog { Filter = UiLanguage.Text("Темы JSON (*.json)|*.json", "JSON themes (*.json)|*.json"), DefaultExt = ".json", AddExtension = true };
+        if (dialog.ShowDialog() == true) ThemeStore.Export(dialog.FileName, draft);
     });
 
     void Guard(Action action)
