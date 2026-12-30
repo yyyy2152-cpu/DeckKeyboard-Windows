@@ -50,3 +50,7 @@ These are screen captures of the running application on Steam Deck at 1280 × 80
 Build on Windows x64 with the .NET 10 SDK. Run `dotnet publish src/DeckKeyboard/DeckKeyboard.csproj -c Release` or `.\build-release.ps1 -Makensis <path-to-makensis.exe>` to package the portable build and the installer (NSIS 3.13).
 
 Project code is [MIT](LICENSE). See [Third-party notices](THIRD-PARTY-NOTICES.md) for bundled components and artwork. Deck Keyboard is an independent project with no affiliation with Valve or Microsoft.
+
+## Related project
+
+[Deck Quick Access](https://github.com/yyyy2152-cpu/DeckQuickAccess) — a Quick Access overlay for Steam Deck OLED on Windows 10 with optional Deck Keyboard integration.
